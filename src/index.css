@@ -1,0 +1,196 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
+All colors MUST be HSL.
+*/
+
+@layer base {
+  :root {
+    /* Chat2Geo Dark Theme - Main colors optimized for geospatial work */
+    --background: 220 15% 6%;
+    --foreground: 220 15% 96%;
+
+    --card: 220 15% 8%;
+    --card-foreground: 220 15% 96%;
+
+    --popover: 220 15% 10%;
+    --popover-foreground: 220 15% 96%;
+
+    --primary: 195 100% 45%;
+    --primary-foreground: 220 15% 6%;
+
+    --secondary: 220 15% 12%;
+    --secondary-foreground: 220 15% 86%;
+
+    --muted: 220 15% 10%;
+    --muted-foreground: 220 10% 60%;
+
+    --accent: 150 100% 45%;
+    --accent-foreground: 220 15% 6%;
+
+    --destructive: 0 100% 50%;
+    --destructive-foreground: 220 15% 96%;
+
+    --warning: 45 100% 50%;
+    --warning-foreground: 220 15% 6%;
+
+    --success: 120 100% 40%;
+    --success-foreground: 220 15% 96%;
+
+    --border: 220 15% 15%;
+    --input: 220 15% 12%;
+    --ring: 195 100% 45%;
+
+    --radius: 0.5rem;
+
+    /* Chat specific colors */
+    --chat-background: 220 15% 4%;
+    --chat-message-user: 195 100% 45%;
+    --chat-message-assistant: 220 15% 12%;
+    --chat-input: 220 15% 10%;
+
+    /* Map specific colors */
+    --map-background: 220 15% 8%;
+    --map-control: 220 15% 12%;
+    --map-control-hover: 220 15% 18%;
+    --map-border: 220 15% 20%;
+
+    /* Data visualization colors */
+    --chart-1: 195 100% 45%;
+    --chart-2: 150 100% 45%;
+    --chart-3: 45 100% 50%;
+    --chart-4: 280 100% 60%;
+    --chart-5: 0 100% 50%;
+
+    /* Geospatial UI colors */
+    --geo-primary: 195 100% 50%;
+    --geo-secondary: 150 80% 40%;
+    --geo-highlight: 45 100% 60%;
+    --geo-layer-active: 195 100% 45%;
+    --geo-selection: 45 100% 50%;
+
+    /* Sidebar colors for geospatial panels */
+    --sidebar-background: 220 15% 6%;
+    --sidebar-foreground: 220 15% 86%;
+    --sidebar-primary: 195 100% 45%;
+    --sidebar-primary-foreground: 220 15% 6%;
+    --sidebar-accent: 220 15% 12%;
+    --sidebar-accent-foreground: 220 15% 86%;
+    --sidebar-border: 220 15% 15%;
+    --sidebar-ring: 195 100% 45%;
+
+    /* Gradients for modern UI */
+    --gradient-primary: linear-gradient(135deg, hsl(195 100% 45%), hsl(195 100% 35%));
+    --gradient-accent: linear-gradient(135deg, hsl(150 100% 45%), hsl(150 80% 35%));
+    --gradient-background: linear-gradient(180deg, hsl(220 15% 6%), hsl(220 15% 4%));
+    
+    /* Shadows for depth */
+    --shadow-geo: 0 4px 20px hsl(195 100% 45% / 0.15);
+    --shadow-card: 0 2px 12px hsl(220 15% 0% / 0.3);
+    --shadow-elevated: 0 8px 32px hsl(220 15% 0% / 0.4);
+
+    /* Animation variables */
+    --transition-geo: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    --transition-fast: all 0.15s ease-out;
+  }
+
+  .dark {
+    /* Dark mode is the default for Chat2Geo */
+    --background: 220 15% 6%;
+    --foreground: 220 15% 96%;
+    --card: 220 15% 8%;
+    --card-foreground: 220 15% 96%;
+    --popover: 220 15% 10%;
+    --popover-foreground: 220 15% 96%;
+    --primary: 195 100% 45%;
+    --primary-foreground: 220 15% 6%;
+    --secondary: 220 15% 12%;
+    --secondary-foreground: 220 15% 86%;
+    --muted: 220 15% 10%;
+    --muted-foreground: 220 10% 60%;
+    --accent: 150 100% 45%;
+    --accent-foreground: 220 15% 6%;
+    --destructive: 0 100% 50%;
+    --destructive-foreground: 220 15% 96%;
+    --border: 220 15% 15%;
+    --input: 220 15% 12%;
+    --ring: 195 100% 45%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  /* Custom scrollbar for dark theme */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: hsl(var(--muted));
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground));
+  }
+
+}
+
+@layer components {
+  /* Geospatial-specific component classes */
+  .geo-panel {
+    @apply bg-card border border-border rounded-lg shadow-lg;
+  }
+
+  .geo-button {
+    @apply bg-geo-primary text-geo-primary-foreground hover:bg-geo-primary/90 
+           transition-all duration-200 ease-in-out rounded-md px-3 py-2 
+           text-sm font-medium shadow-sm;
+  }
+
+  .geo-input {
+    @apply bg-input border border-border text-foreground placeholder:text-muted-foreground
+           focus:border-ring focus:ring-1 focus:ring-ring rounded-md px-3 py-2
+           transition-all duration-200;
+  }
+
+  .chat-message {
+    @apply rounded-lg px-4 py-3 max-w-[80%] shadow-sm;
+  }
+
+  .chat-message-user {
+    @apply bg-chat-message-user text-white ml-auto;
+  }
+
+  .chat-message-assistant {
+    @apply bg-chat-message-assistant text-foreground mr-auto border border-border;
+  }
+
+  .map-control {
+    @apply bg-map-control hover:bg-map-control-hover border border-map-border
+           rounded-md p-2 shadow-md transition-all duration-200 text-foreground;
+  }
+
+  .data-table {
+    @apply bg-card border border-border rounded-lg overflow-hidden shadow-sm;
+  }
+
+  .chart-container {
+    @apply bg-card border border-border rounded-lg p-6 shadow-sm;
+  }
+}
