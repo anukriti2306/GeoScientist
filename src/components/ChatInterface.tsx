@@ -1,269 +1,186 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { motion } from "framer-motion";
 
-interface Message {
-    role: "user" | "assistant";
-    content: string;
-    isError?: boolean;
+// --- Data Interfaces ---
+export interface Message {
+  role: "user" | "assistant";
+  content: string;
+  isError?: boolean;
 }
 
-// Defining Task interface to be used in props
-interface Task {
-    id: number;
-    description: string;
-    status: "pending" | "completed";
-    result?: string;
-}
-
-// Define the mode type
-type ChatMode = "geo-mode" | "cot-mode";
+export type ChatMode = "geo-mode" | "cot-mode";
 
 interface ChatInterfaceProps {
-    onGeoQuery?: (query: string, geojson: any) => void;
-    onTaskGenerated: (tasks: Task[]) => void;
+  messages: Message[];
+  loading: boolean;
+  onQuerySubmit: (query: string, mode: ChatMode) => Promise<void>;
 }
 
-export default function ChatInterface({
-    onGeoQuery,
-    onTaskGenerated,
-}: ChatInterfaceProps) {
-    const [messages, setMessages] = useState<Message[]>([]);
-    const [input, setInput] = useState("");
-    const [loading, setLoading] = useState(false);
-    const [mode, setMode] = useState<ChatMode>("geo-mode");
-    const messagesEndRef = useRef<HTMLDivElement | null>(null);
+// --- Animated Thinking Component ---
+const thinkingSteps = [
+  { text: "Parsing user query...", progress: 20 },
+  { text: "Connecting to PostGIS...", progress: 40 },
+  { text: "Running spatial analysis...", progress: 60 },
+  { text: "Generating summary...", progress: 80 },
+  { text: "Loading response...", progress: 100 },
+];
 
-    const scrollToBottom = useCallback(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }, []);
+const ThinkingAnimation = ({ currentStepIndex }: { currentStepIndex: number }) => {
+  const step = thinkingSteps[currentStepIndex];
 
-    useEffect(() => {
-        // Debounce scroll to prevent excessive calls during rapid streaming
-        const timer = setTimeout(() => {
-            scrollToBottom();
-        }, 50); 
-        return () => clearTimeout(timer);
-    }, [messages, scrollToBottom]);
-
-    const sendMessage = async () => {
-        if (!input.trim()) return;
-
-        const userQuery = input;
-        const userMessage: Message = { role: "user", content: userQuery };
-        // 1. Add user message
-        setMessages((prev) => [...prev, userMessage]);
-        setLoading(true);
-        setInput(""); 
-
-        // 2. Prepare assistant message holder
-        let assistantMessageIndex: number;
-        setMessages((prev) => {
-            const initialAssistantMessage: Message = { role: "assistant", content: "" };
-            assistantMessageIndex = prev.length + 1; // Index of the new message
-            return [...prev, initialAssistantMessage];
-        });
-        
-        let fullResponseText = "";
-        let finalGeojson = null;
-        let isStreaming = mode === "cot-mode";
-
-        try {
-            const response = await fetch("http://localhost:3001/api/geospatial", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ query: userQuery, mode }),
-            });
-
-            if (!response.ok) throw new Error("Server error");
-            
-            // --- Streaming Logic for CoT Mode ---
-            if (isStreaming) {
-                const reader = response.body?.getReader();
-                const decoder = new TextDecoder();
-                
-                // Function to update the last assistant message
-                const updateMessage = (newContent: string) => {
-                    setMessages((prev) => {
-                        const updated = [...prev];
-                        // Ensure we update the correct message (the last one added)
-                        if (updated.length > 0 && updated[updated.length - 1].role === 'assistant') {
-                            updated[updated.length - 1].content = newContent;
-                        }
-                        return updated;
-                    });
-                };
-
-                let done = false;
-                let buffer = "";
-                
-                // Read the stream
-                while (!done) {
-                    const { value, done: doneReading } = await reader!.read();
-                    done = doneReading;
-                    if (value) {
-                        buffer += decoder.decode(value, { stream: true });
-
-                        // Check for the delimiter
-                        const parts = buffer.split("\n\n---OLLAMA-END-OF-STREAM---");
-                        if (parts.length > 1) {
-                            // Text part is before the delimiter
-                            const streamText = parts[0];
-                            // Structured data part is after the delimiter
-                            const structuredDataPart = parts[1]; 
-                            
-                            fullResponseText = streamText;
-                            updateMessage(fullResponseText); // Final update for the streamed text
-
-                            try {
-                                const finalData = JSON.parse(structuredDataPart.trim());
-                                // We don't expect geojson in CoT mode, but this is where it would be parsed if needed.
-                                console.log("Final structured data (CoT mode):", finalData);
-                            } catch(e) {
-                                console.error("Could not parse final structured data in stream.");
-                            }
-                            
-                            done = true; // Stream fully processed
-                        } else {
-                            // No delimiter yet, just keep streaming the text
-                            fullResponseText = buffer;
-                            updateMessage(fullResponseText);
-                        }
-                    }
-                }
-                
-                // Since geo-mode uses a standard JSON response after its execution, 
-                // we set the geojson variable inside the main try/catch block for geo-mode.
-                
-            } else { 
-                // --- Standard JSON Logic for Geo Mode (Non-streaming for reliability) ---
-                const data = await response.json();
-                fullResponseText = data.finalAnswer;
-                finalGeojson = data.geojson;
-                
-                // Update the assistant message with the full answer
-                setMessages((prev) => {
-                    const updated = [...prev];
-                    if (updated.length > 0 && updated[updated.length - 1].role === 'assistant') {
-                        updated[updated.length - 1].content = fullResponseText;
-                    }
-                    return updated;
-                });
-            }
-
-            // 3. Handle map updates (after all data is received or streamed)
-            if (finalGeojson) {
-                onGeoQuery?.(userQuery, finalGeojson);
-            } else {
-                // Clear any existing map data if no geojson is returned (important for CoT mode)
-                onGeoQuery?.(userQuery, null);
-            }
-
-        } catch (error) {
-            console.error("Fetch error:", error);
-            const errorMessage: Message = {
-                role: "assistant",
-                content: "⚠️ Sorry, something went wrong while processing your query.",
-                isError: true,
-            };
-            
-            // Overwrite the last message (the placeholder/partial stream) with the error
-            setMessages((prev) => {
-                const updated = [...prev];
-                updated[updated.length - 1] = errorMessage;
-                return updated;
-            });
-            
-            // Also ensure the map is cleared on error
-            onGeoQuery?.(userQuery, null);
-
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === "Enter" && !loading) {
-            sendMessage();
-        }
-    };
-
-    const toggleMode = () => {
-        setMode((prevMode) => (prevMode === "geo-mode" ? "cot-mode" : "geo-mode"));
-        setMessages([]); // Clear chat history on mode switch for clarity
-        onGeoQuery?.("", null); // Clear map data when switching modes
-    };
-
-    return (
-        <div className="flex flex-col h-full bg-gray-950 text-gray-100">
-            <div className="p-3 bg-gray-900 border-b border-gray-800 flex justify-between items-center">
-                <h2 className="text-lg font-bold">Chat Mode: {mode === 'geo-mode' ? 'Geospatial' : 'CoT Analysis'}</h2>
-                <button
-                    onClick={toggleMode}
-                    className={`px-3 py-1 text-sm rounded-full transition-colors ${
-                        mode === "geo-mode"
-                            ? "bg-green-600 hover:bg-green-700"
-                            : "bg-purple-600 hover:bg-purple-700"
-                    } text-white font-medium`}
-                >
-                    Switch to {mode === "geo-mode" ? "CoT Mode" : "Geo Mode"}
-                </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {messages.map((msg, index) => (
-                    <div
-                        key={index}
-                        className={`flex ${
-                            msg.role === "user" ? "justify-end" : "justify-start"
-                        }`}
-                    >
-                        <div
-                            className={`max-w-[70%] px-4 py-2 rounded-2xl shadow-md prose prose-invert prose-sm ${
-                                msg.role === "user"
-                                    ? "bg-blue-600 text-white rounded-br-none"
-                                    : msg.isError
-                                    ? "bg-gray-800 text-yellow-400 rounded-bl-none"
-                                    : "bg-gray-800 text-gray-100 rounded-bl-none"
-                            }`}
-                        >
-                            {/* **IMPORTANT:** No need to change MapView.tsx */}
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                {msg.content}
-                            </ReactMarkdown>
-                        </div>
-                    </div>
-                ))}
-                {loading && (
-                    <div className="flex justify-start">
-                        <div className="px-4 py-2 rounded-2xl bg-gray-800 text-gray-400">
-                            ✨ Thinking...
-                        </div>
-                    </div>
-                )}
-                <div ref={messagesEndRef} />
-            </div>
-
-            <div className="p-3 bg-gray-900 border-t border-gray-800">
-                <div className="flex space-x-2">
-                    <input
-                        type="text"
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        placeholder={`Ask me something in ${mode} ...`}
-                        disabled={loading} // Disable input while loading
-                        className="flex-1 px-4 py-2 rounded-2xl bg-gray-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-70"
-                    />
-                    <button
-                        onClick={sendMessage}
-                        disabled={loading}
-                        className="px-4 py-2 rounded-2xl bg-blue-600 text-white font-medium hover:bg-blue-700 disabled:opacity-50"
-                    >
-                        Send
-                    </button>
-                </div>
-            </div>
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[70%] w-full px-4 py-3 rounded-2xl shadow-md bg-slate-800 text-slate-100 rounded-bl-none">
+        <motion.div
+          key={currentStepIndex}
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="flex items-center space-x-2 text-sm text-slate-300 mb-2"
+        >
+          <span>{step.text}</span>
+        </motion.div>
+        <div className="w-full bg-slate-700 rounded-full h-1.5">
+          <motion.div
+            className="bg-sky-500 h-1.5 rounded-full"
+            initial={{ width: "0%" }}
+            animate={{ width: `${step.progress}%` }}
+            transition={{ duration: 0.8, ease: "easeInOut" }}
+          />
         </div>
-    );
+      </div>
+    </div>
+  );
+};
+
+// --- Main Chat Component ---
+export default function ChatInterface({
+  messages,
+  loading,
+  onQuerySubmit,
+}: ChatInterfaceProps) {
+  const [input, setInput] = useState("");
+  const [mode, setMode] = useState<ChatMode>("geo-mode");
+  const [thinkingStep, setThinkingStep] = useState(0);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const thinkingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const scrollToBottom = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => scrollToBottom(), 50);
+    return () => clearTimeout(timer);
+  }, [messages, scrollToBottom]);
+
+  // Handle starting/stopping the thinking animation based on the loading prop
+  useEffect(() => {
+    if (loading) {
+      setThinkingStep(0);
+      thinkingIntervalRef.current = setInterval(() => {
+        setThinkingStep(prev => (prev < thinkingSteps.length - 1 ? prev + 1 : prev));
+      }, 1500); // Cycle through steps
+    } else {
+      if (thinkingIntervalRef.current) {
+        clearInterval(thinkingIntervalRef.current);
+        thinkingIntervalRef.current = null;
+      }
+    }
+    // Cleanup interval on unmount
+    return () => {
+      if (thinkingIntervalRef.current) {
+        clearInterval(thinkingIntervalRef.current);
+      }
+    };
+  }, [loading]);
+
+  const handleSubmit = () => {
+    if (!input.trim() || loading) return;
+    onQuerySubmit(input, mode);
+    setInput("");
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && !loading) {
+      handleSubmit();
+    }
+  };
+
+  const toggleMode = () => {
+    setMode((prev) => (prev === "geo-mode" ? "cot-mode" : "geo-mode"));
+    // We no longer clear messages here, as the parent component manages the message list
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950 text-slate-100">
+      <div className="p-4 bg-slate-900 border-b border-slate-800 flex justify-between items-center">
+        <h2 className="text-lg font-semibold">
+          {mode === "geo-mode" ? "Geospatial" : "CoT Analysis"}
+        </h2>
+        <button
+          onClick={toggleMode}
+          className={`px-3 py-1.5 text-sm rounded-full transition-all duration-300 ${
+            mode === "geo-mode"
+              ? "bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/30"
+              : "bg-purple-500 hover:bg-purple-600 shadow-purple-500/30"
+          } text-white font-medium shadow-lg`}
+        >
+          Switch to {mode === "geo-mode" ? "CoT Mode" : "Geo Mode"}
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {messages.map((msg, index) => (
+          <div
+            key={index}
+            className={`flex ${
+              msg.role === "user" ? "justify-end" : "justify-start"
+            }`}
+          >
+            <div
+              className={`max-w-[75%] px-4 py-2.5 rounded-2xl shadow-md prose prose-invert prose-sm ${
+                msg.role === "user"
+                  ? "bg-sky-600 text-white rounded-br-none"
+                  : msg.isError
+                  ? "bg-slate-800 text-amber-400 rounded-bl-none"
+                  : "bg-slate-800 text-slate-100 rounded-bl-none"
+              }`}
+            >
+              {/* Render markdown only if content is not empty */}
+              {msg.content ? <ReactMarkdown>{msg.content}</ReactMarkdown> : null}
+            </div>
+          </div>
+        ))}
+        
+        {loading && <ThinkingAnimation currentStepIndex={thinkingStep} />}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="p-3 bg-slate-900 border-t border-slate-800">
+        <div className="flex items-center space-x-2 bg-slate-800 rounded-full p-1.5">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={`Ask something in ${mode === "geo-mode" ? "Geospatial Mode" : "CoT Mode"}...`}
+            disabled={loading}
+            className="flex-1 px-4 py-2 bg-transparent text-white focus:outline-none focus:ring-0 disabled:opacity-70"
+          />
+          <button
+            onClick={handleSubmit}
+            disabled={loading || !input.trim()}
+            className="p-2 rounded-full bg-sky-600 text-white font-medium hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            aria-label="Send message"
+          >
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-send"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
+
